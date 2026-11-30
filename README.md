@@ -16,7 +16,7 @@
 
 [GitHub Actions](https://github.com/zigorminsk-debug/print-server/actions/workflows/build.yml) · [Нумерованные сборки](https://github.com/zigorminsk-debug/print-server/releases)
 
-После каждого push в `main` или `arena/**` Actions запускает тесты, собирает Windows-приложение и `OfficePrint-Setup-<версия>-win-x64.exe`. Для PR выполняется проверка без публикации Release.
+После каждого push в `main` или `arena/**` Actions запускает тесты, собирает Windows-приложение и `OfficePrint-Setup-<версия>-win-x64.exe`. На Windows-runner дополнительно проверяются тихая установка, открытие и нормальное закрытие окна, удаление приложения. Для PR выполняется проверка без публикации Release.
 
 **Номер: `0.1.<run_number>.<run_attempt>`**. Повторный запуск тоже получает уникальную версию. Неудачные попытки могут оставлять пропуски; номера не переиспользуются. Release публикуется только после успешного завершения тестов, сборки и загрузки установщика. Номер виден в приложении, установщике, имени артефакта и Release. `build-info.json` содержит коммит и ссылку на запуск; `SHA256SUMS.txt` — контрольную сумму EXE.
 

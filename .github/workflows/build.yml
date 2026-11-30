@@ -17,8 +17,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.1xx'
       - name: Assign unique build number
@@ -47,6 +47,9 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup 6 is missing on runner' }
           & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DPublishDir=$env:GITHUB_WORKSPACE\artifacts\publish" installer/OfficePrint.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test setup, window startup and uninstall
+        shell: pwsh
+        run: ./installer/Smoke-Test.ps1
       - name: Write provenance and checksums
         shell: pwsh
         run: |
@@ -61,13 +64,13 @@ jobs:
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
           } | Set-Content artifacts/installer/SHA256SUMS.txt -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: test-results-${{ steps.version.outputs.version }}
           path: artifacts/tests
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: OfficePrint-${{ steps.version.outputs.version }}-win-x64
           path: artifacts/installer/*
@@ -81,7 +84,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           name: OfficePrint-${{ needs.build.outputs.version }}-win-x64
           path: release
