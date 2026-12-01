@@ -4,3 +4,8 @@ artifacts/
 TestResults/
 .vs/
 *.user
+
+# Private signing material must never enter Git
+*.pfx
+*.p12
+*.key

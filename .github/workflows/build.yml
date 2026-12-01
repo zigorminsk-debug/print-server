@@ -50,10 +50,14 @@ jobs:
       - name: Smoke test setup, window startup and uninstall
         shell: pwsh
         run: ./installer/Smoke-Test.ps1
+      - name: Test signature verification policy (test-only certificate)
+        shell: pwsh
+        run: ./scripts/Test-SignaturePolicy.ps1
       - name: Write provenance and checksums
         shell: pwsh
         run: |
           $info = @{
+            signing = 'unsigned-ci-preview'
             version = '${{ steps.version.outputs.version }}'
             commit = '${{ github.sha }}'
             run = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
@@ -72,31 +76,73 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v5
         with:
-          name: OfficePrint-${{ steps.version.outputs.version }}-win-x64
+          name: OfficePrint-UNSIGNED-${{ steps.version.outputs.version }}-win-x64
           path: artifacts/installer/*
           if-no-files-found: error
 
-  release:
-    if: github.event_name != 'pull_request'
+      - uses: actions/upload-artifact@v5
+        with:
+          name: publish-${{ steps.version.outputs.version }}
+          path: artifacts/publish/*
+          if-no-files-found: error
+      - name: Explain distribution status
+        shell: pwsh
+        run: |
+          "Unsigned CI preview only. Public releases require main, CODE_SIGNING_ENABLED=true and the protected code-signing environment. See docs/code-signing.md." >> $env:GITHUB_STEP_SUMMARY
+
+  signed-release:
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      vars.CODE_SIGNING_ENABLED == 'true'
     needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: code-signing
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with:
-          name: OfficePrint-${{ needs.build.outputs.version }}-win-x64
-          path: release
-      - name: Publish numbered preview release
+          name: publish-${{ needs.build.outputs.version }}
+          path: artifacts/publish
+      - name: Sign client, setup and uninstaller; verify installed signatures
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ needs.build.outputs.version }}
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+          SIGNING_CERTIFICATE_SHA1: ${{ vars.SIGNING_CERTIFICATE_SHA1 }}
+        run: ./scripts/Publish-SignedSetup.ps1
+      - name: Write signed provenance and final checksum
+        shell: pwsh
+        run: |
+          @{
+            version = '${{ needs.build.outputs.version }}'
+            commit = '${{ github.sha }}'
+            run = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+            signing = 'authenticode-verified'
+            builtUtc = (Get-Date).ToUniversalTime().ToString('o')
+          } | ConvertTo-Json | Set-Content artifacts/installer/build-info.json -Encoding utf8
+          Get-ChildItem artifacts/installer/*.exe | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content artifacts/installer/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v5
+        with:
+          name: OfficePrint-SIGNED-${{ needs.build.outputs.version }}-win-x64
+          path: artifacts/installer/*
+          if-no-files-found: error
+      - name: Publish verified signed release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "build-$VERSION" release/* \
-            --target "$COMMIT" \
-            --title "OfficePrint $VERSION" \
-            --prerelease \
-            --notes "Preview Windows x64. Commit: $COMMIT. Setup requires administrator privileges. Printer drivers must be pre-deployed. Installer is not code-signed. See README and docs/deployment.md before use."
+          $files = @(Get-ChildItem artifacts/installer -File | Select-Object -ExpandProperty FullName)
+          gh release create "build-$env:VERSION" @files --target "$env:COMMIT" `
+            --title "OfficePrint $env:VERSION (signed)" --prerelease `
+            --notes "Authenticode-verified client, setup and uninstaller. See signature-report.json for publisher identity. Commit: $env:COMMIT. Signing does not guarantee Chrome/SmartScreen reputation. Drivers must be pre-deployed."
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -22,6 +22,11 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\OfficePrint.exe
 CloseApplications=yes
+#ifdef EnableSigning
+SignTool=OfficePrintSign
+SignedUninstaller=yes
+SignToolRetryCount=2
+#endif
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"

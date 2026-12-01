@@ -1,3 +1,4 @@
+param([string]$ExpectedThumbprint)
 $ErrorActionPreference = 'Stop'
 $setup = Get-Item 'artifacts/installer/OfficePrint-Setup-*-win-x64.exe'
 $installed = Join-Path $env:ProgramFiles 'OfficePrint'
@@ -8,6 +9,10 @@ if (!(Test-Path $exe)) { throw 'Installed EXE missing' }
 if (!(Test-Path (Join-Path $installed 'catalog.json'))) { throw 'Installed catalog missing' }
 $app = $null
 try {
+    if ($ExpectedThumbprint) {
+        & "$PSScriptRoot/../scripts/Assert-Signature.ps1" -Path $exe -ExpectedThumbprint $ExpectedThumbprint -RequireTimestamp | Out-Null
+        & "$PSScriptRoot/../scripts/Assert-Signature.ps1" -Path (Join-Path $installed 'unins000.exe') -ExpectedThumbprint $ExpectedThumbprint -RequireTimestamp | Out-Null
+    }
     $app = Start-Process $exe -PassThru
     $deadline = (Get-Date).AddSeconds(45)
     do {
