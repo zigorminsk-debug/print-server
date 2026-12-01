@@ -1,0 +1,102 @@
+name: Windows setup
+run-name: OfficePrint • build ${{ github.run_number }}.${{ github.run_attempt }}
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.1xx'
+      - name: Assign unique build number
+        id: version
+        shell: pwsh
+        run: |
+          $version = "0.1.${{ github.run_number }}.${{ github.run_attempt }}"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "## OfficePrint $version`nCommit: ${{ github.sha }}" >> $env:GITHUB_STEP_SUMMARY
+      - name: Test catalog and validation
+        run: dotnet test tests/OfficePrint.Core.Tests -c Release --logger "trx;LogFileName=tests.trx" --results-directory artifacts/tests
+      - name: Publish Windows client
+        shell: pwsh
+        run: |
+          dotnet publish src/OfficePrint.Client -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=${{ steps.version.outputs.version }} `
+            -p:AssemblyVersion=${{ steps.version.outputs.version }} `
+            -p:FileVersion=${{ steps.version.outputs.version }} `
+            -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build setup.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw 'Inno Setup 6 is missing on runner' }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DPublishDir=$env:GITHUB_WORKSPACE\artifacts\publish" installer/OfficePrint.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test setup, window startup and uninstall
+        shell: pwsh
+        run: ./installer/Smoke-Test.ps1
+      - name: Write provenance and checksums
+        shell: pwsh
+        run: |
+          $info = @{
+            version = '${{ steps.version.outputs.version }}'
+            commit = '${{ github.sha }}'
+            run = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+            builtUtc = (Get-Date).ToUniversalTime().ToString('o')
+          }
+          $info | ConvertTo-Json | Set-Content artifacts/installer/build-info.json -Encoding utf8
+          Get-ChildItem artifacts/installer/*.exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content artifacts/installer/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: test-results-${{ steps.version.outputs.version }}
+          path: artifacts/tests
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v5
+        with:
+          name: OfficePrint-${{ steps.version.outputs.version }}-win-x64
+          path: artifacts/installer/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: OfficePrint-${{ needs.build.outputs.version }}-win-x64
+          path: release
+      - name: Publish numbered preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          gh release create "build-$VERSION" release/* \
+            --target "$COMMIT" \
+            --title "OfficePrint $VERSION" \
+            --prerelease \
+            --notes "Preview Windows x64. Commit: $COMMIT. Setup requires administrator privileges. Printer drivers must be pre-deployed. Installer is not code-signed. See README and docs/deployment.md before use."

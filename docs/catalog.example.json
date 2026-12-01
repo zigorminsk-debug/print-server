@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "printers": [
+    {
+      "id": "accounts-main",
+      "name": "Бухгалтерия — основной",
+      "location": "Кабинет 201",
+      "queue": "\\\\PRINT01\\Accounts"
+    },
+    {
+      "id": "accounts-backup",
+      "name": "Бухгалтерия — резервный",
+      "location": "Кабинет 205",
+      "queue": "\\\\PRINT01\\AccountsBackup"
+    }
+  ]
+}
