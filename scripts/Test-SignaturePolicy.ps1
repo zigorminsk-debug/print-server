@@ -16,7 +16,7 @@ try {
     $cert = New-SelfSignedCertificate -Subject 'CN=OfficePrint CI TEST ONLY' -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My
     $public = Join-Path $dir 'test.cer'
     Export-Certificate -Cert $cert -FilePath $public | Out-Null
-    Import-Certificate -FilePath $public -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+    Import-Certificate -FilePath $public -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
     $trusted = $true
     Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256 | Out-Null
     & "$PSScriptRoot/Assert-Signature.ps1" -Path $file -ExpectedThumbprint $cert.Thumbprint | Out-Null
@@ -29,7 +29,7 @@ try {
     Write-Host 'Signature policy: unsigned, wrong identity, missing timestamp and modified binary rejected.'
 }
 finally {
-    if ($trusted) { Remove-Item "Cert:\CurrentUser\Root\$($cert.Thumbprint)" -Force }
+    if ($trusted) { Remove-Item "Cert:\LocalMachine\Root\$($cert.Thumbprint)" -Force }
     if ($cert) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -Force }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }

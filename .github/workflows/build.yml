@@ -28,6 +28,15 @@ jobs:
           $version = "0.1.${{ github.run_number }}.${{ github.run_attempt }}"
           "version=$version" >> $env:GITHUB_OUTPUT
           "## OfficePrint $version`nCommit: ${{ github.sha }}" >> $env:GITHUB_STEP_SUMMARY
+      - name: Validate PowerShell script syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts,installer -Filter *.ps1 -Recurse | ForEach-Object {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+          }
       - name: Test catalog and validation
         run: dotnet test tests/OfficePrint.Core.Tests -c Release --logger "trx;LogFileName=tests.trx" --results-directory artifacts/tests
       - name: Publish Windows client
@@ -51,6 +60,7 @@ jobs:
         shell: pwsh
         run: ./installer/Smoke-Test.ps1
       - name: Test signature verification policy (test-only certificate)
+        timeout-minutes: 3
         shell: pwsh
         run: ./scripts/Test-SignaturePolicy.ps1
       - name: Write provenance and checksums
